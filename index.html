@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#090d18">
+<title>VR 双屏视频通话</title>
+<style>
+:root{color-scheme:dark;--bg:#090d18;--panel:#141b2b;--line:#29344a;--text:#f4f7ff;--muted:#a8b4ca;--accent:#7c9cff;--good:#42d392;--danger:#ff6b78}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom)}
+main{max-width:900px;margin:0 auto;padding:18px 0 32px}
+h1{font-size:25px;margin:4px 0 6px}.sub{color:var(--muted);font-size:14px;line-height:1.5;margin:0 0 18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:15px;margin:12px 0}
+label{display:block;font-size:13px;color:var(--muted);margin:0 0 7px}
+input{width:100%;min-height:46px;background:#0c1220;border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--text);font-size:17px}
+.row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+button{border:0;border-radius:12px;min-height:46px;padding:11px 14px;background:var(--accent);color:#081020;font-weight:700;font-size:15px}
+button.secondary{background:#27334a;color:var(--text)}button.danger{background:#532530;color:#fff}button:disabled{opacity:.45}
+#status{font-size:13px;color:var(--muted);line-height:1.5;margin-top:10px;min-height:20px}
+#roomInfo{font-size:13px;color:var(--good);margin-top:8px;word-break:break-all}
+.vr-shell{display:none;background:#000;border:1px solid #30394c;border-radius:16px;padding:6px;overflow:hidden}
+.vr-shell.active{display:block}
+.stereo{display:grid;grid-template-columns:1fr 1fr;gap:5px;aspect-ratio:2/1}
+.eye{position:relative;overflow:hidden;background:#111;min-width:0;border-radius:9px}
+.eye video{width:100%;height:100%;object-fit:contain;background:#000;transform:scaleX(-1)}
+.eye.remote video{transform:none}
+.eye .tag{position:absolute;top:7px;left:8px;font-size:10px;background:#0009;padding:4px 6px;border-radius:6px;color:#fff}
+video{display:block;max-width:100%}
+.preview{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.preview video{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;border-radius:10px}
+.note{font-size:13px;color:var(--muted);line-height:1.55}
+.small{font-size:12px;color:var(--muted)}
+#callControls{display:none;gap:8px;flex-wrap:wrap;margin-top:12px}#callControls.show{display:flex}
+#callControls button{flex:1;min-width:105px}
+#vrButton{background:var(--good)}
+details summary{cursor:pointer;color:#dbe4ff;font-weight:600}
+a{color:#a9bdff}
+body.vr{padding:0;overflow:hidden}
+body.vr main{max-width:none;padding:0;margin:0}
+body.vr .hide-vr{display:none!important}
+body.vr .vr-shell{display:block!important;border:0;border-radius:0;padding:0;height:100dvh;width:100vw}
+body.vr .stereo{height:100dvh;aspect-ratio:auto;gap:2px}
+body.vr .eye{border-radius:0}
+body.vr .eye video{object-fit:cover}
+body.vr .eye .tag{display:none}
+#exitVr{display:none;position:fixed;z-index:20;top:env(safe-area-inset-top,8px);right:8px;min-height:36px;padding:7px 10px;background:#111c;color:white;border:1px solid #ffffff55}
+body.vr #exitVr{display:block}
+@media(min-width:700px){main{padding-top:30px}.preview{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<button id="exitVr" onclick="exitVR()">退出 VR</button>
+<main>
+<section class="hide-vr">
+<h1>VR 双屏视频通话</h1>
+<p class="sub">同一实时视频复制到左右眼 · iPhone / Android 浏览器 · 无需安装 App</p>
+<div class="card">
+  <label for="room">房间码（两个人输入同一个）</label>
+  <div class="row"><input id="room" maxlength="24" autocomplete="off" autocapitalize="characters" placeholder="例如 LOVE2026"><button id="start">连接并开启摄像头</button></div>
+  <div id="status" role="status">准备就绪。双方需要使用 HTTPS 网页，并允许摄像头和麦克风权限。</div>
+  <div id="roomInfo"></div>
+  <div class="row" style="margin-top:10px">
+    <button class="secondary" id="copyRoom">复制房间码</button>
+    <button class="secondary" id="switchCam">切换前后摄像头</button>
+  </div>
+  <div id="callControls">
+    <button id="mute" class="secondary">静音</button>
+    <button id="videoToggle" class="secondary">关闭摄像头</button>
+    <button id="vrButton">进入 VR 双屏</button>
+    <button id="hangup" class="danger">结束通话</button>
+  </div>
+</div>
+<div class="card">
+  <div class="preview">
+    <div><label>本机摄像头</label><video id="localPreview" autoplay playsinline muted></video></div>
+    <div><label>对方画面</label><video id="remotePreview" autoplay playsinline></video></div>
+  </div>
+  <p class="note" style="margin-bottom:0">连接成功后，进入 VR 模式会将对方画面等比例复制到左右两侧。默认显示对方画面；本机预览仅供调试。</p>
+</div>
+<details class="card">
+  <summary>使用说明与注意事项</summary>
+  <p class="note">1. 将此网页部署到 HTTPS 地址后，双方分别用 Safari / Chrome 打开。<br>
+  2. 输入相同房间码，双方都点“连接并开启摄像头”。通常先进入房间的一方等待，另一方加入后自动接通。<br>
+  3. 两边都允许摄像头和麦克风权限。耳机可减少回声。<br>
+  4. 接通后把 iPhone 横向放入 VR 眼镜，再点“进入 VR 双屏”。如果镜片分隔线对不齐，可尝试调整眼镜的瞳距/手机位置。<br>
+  5. 此网页使用 PeerJS 公共信令服务及公共 STUN 服务；网络、防火墙或服务可用性可能影响连接。它不是端到端加密之外的自建服务，也不保证所有网络都能直连。不要用于敏感通话。<br>
+  6. Safari/Chrome 必须在 HTTPS 页面才能使用摄像头和麦克风。请勿直接从“文件”App 打开 HTML 文件。</p>
+</details>
+<p class="small hide-vr">提示：这是可运行的网页原型，不是已经替你上线的公共网址。需要先部署到 HTTPS 静态网站托管服务。</p>
+</section>
+
+<section id="vrShell" class="vr-shell" aria-label="VR 左右眼画面">
+ <div class="stereo">
+  <div class="eye remote"><video id="leftEye" autoplay playsinline></video><span class="tag">LEFT</span></div>
+  <div class="eye remote"><video id="rightEye" autoplay playsinline></video><span class="tag">RIGHT</span></div>
+ </div>
+</section>
+</main>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+ const $=id=>document.getElementById(id);
+ let peer=null,call=null,localStream=null,remoteStream=null,usingFront=true,muted=false,videoOff=false;
+ const status=t=>$('status').textContent=t;
+ const cleanRoom=()=> $('room').value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g,'').slice(0,24);
+ function setRemote(stream){
+   remoteStream=stream;
+   ['remotePreview','leftEye','rightEye'].forEach(id=>{const v=$(id);v.srcObject=stream;if(id==='leftEye'||id==='rightEye')v.muted=true;v.play().catch(()=>{});});
+   $('callControls').classList.add('show');
+ }
+ async function getMedia(){
+   if(!navigator.mediaDevices?.getUserMedia) throw new Error('当前网页无法访问摄像头。请使用 HTTPS 地址，并用 Safari 或 Chrome 打开。');
+   return await navigator.mediaDevices.getUserMedia({audio:true,video:{facingMode:usingFront?'user':'environment',width:{ideal:1280},height:{ideal:720}}});
+ }
+ function destroyPeer(){
+   if(call){try{call.close()}catch(e){} call=null}
+   if(peer){try{peer.destroy()}catch(e){} peer=null}
+ }
+ async function start(){
+   const room=cleanRoom(); $('room').value=room;
+   if(!room){status('请先输入房间码。');return}
+   $('start').disabled=true;status('正在请求摄像头和麦克风权限…');
+   try{
+     localStream=await getMedia();$('localPreview').srcObject=localStream;
+     const peerId='vrchat-'+room;
+     // 房间由第一个进入的人占用固定 Peer ID；第二个人检测到占用后自动用随机 ID 加入。
+     peer=new Peer(peerId,{debug:1,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}});
+     peer.on('open',()=>{
+       status('房间已建立，等待对方加入…');
+       $('roomInfo').textContent='房间码：'+room+' · 请让对方输入相同房间码';
+       // Also dial the deterministic ID: if the other side owns it, call will connect.
+       // Both sides cannot own same peer ID. Use a caller/callee role selector by first/second join.
+     });
+     peer.on('call',incoming=>{call=incoming;call.answer(localStream);wireCall(call)});
+     peer.on('error',err=>{
+       if(err.type==='unavailable-id'){
+         status('正在加入已有房间…');
+         peer.destroy();
+         peer=new Peer(undefined,{debug:1,config:{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]}});
+         peer.on('open',()=>{call=peer.call(peerId,localStream);if(call)wireCall(call);else status('无法呼叫房间，请重新尝试。')});
+         peer.on('error',e=>status('连接错误：'+(e.message||e.type)));
+       } else status('连接错误：'+(err.message||err.type));
+     });
+   }catch(e){status(e.message||'无法开启摄像头');$('start').disabled=false}
+ }
+ function wireCall(c){
+   c.on('stream',setRemote);
+   c.on('close',()=>{status('通话已结束。');remoteStream=null;$('remotePreview').srcObject=null;$('leftEye').srcObject=null;$('rightEye').srcObject=null});
+   c.on('error',e=>status('通话连接失败：'+e.message));
+   status('正在建立视频连接…');
+ }
+ function hangup(){
+   destroyPeer();
+   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null}
+   ['localPreview','remotePreview','leftEye','rightEye'].forEach(id=>$(id).srcObject=null);
+   remoteStream=null;$('callControls').classList.remove('show');$('start').disabled=false;$('roomInfo').textContent='';status('已结束。可以重新输入房间码发起通话。');
+   exitVR();
+ }
+ async function switchCam(){
+   if(!localStream)return;
+   usingFront=!usingFront;
+   try{
+     const newStream=await getMedia();const newTrack=newStream.getVideoTracks()[0];
+     const old=localStream.getVideoTracks()[0];
+     if(call){const sender=call.peerConnection?.getSenders().find(s=>s.track?.kind==='video');if(sender)await sender.replaceTrack(newTrack)}
+     localStream.removeTrack(old);old.stop();localStream.addTrack(newTrack);$('localPreview').srcObject=localStream;
+   }catch(e){status('切换摄像头失败：'+e.message);usingFront=!usingFront}
+ }
+ function enterVR(){
+   if(!remoteStream){status('请先连接对方，再进入 VR 模式。');return}
+   document.body.classList.add('vr');
+   const p=document.documentElement.requestFullscreen?.();
+   if(p?.catch)p.catch(()=>{});
+   if(screen.orientation?.lock)screen.orientation.lock('landscape').catch(()=>{});
+   ['leftEye','rightEye'].forEach(id=>$(id).play().catch(()=>{}));
+ }
+ function exitVR(){
+   document.body.classList.remove('vr');
+   if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});
+   screen.orientation?.unlock?.();
+ }
+ $('start').addEventListener('click',start);
+ $('copyRoom').addEventListener('click',async()=>{const r=cleanRoom();if(!r){status('请先输入房间码。');return}try{await navigator.clipboard.writeText(r);status('房间码已复制。')}catch(e){status('房间码：'+r)}});
+ $('switchCam').addEventListener('click',switchCam);
+ $('mute').addEventListener('click',()=>{if(!localStream)return;muted=!muted;localStream.getAudioTracks().forEach(t=>t.enabled=!muted);$('mute').textContent=muted?'取消静音':'静音'});
+ $('videoToggle').addEventListener('click',()=>{if(!localStream)return;videoOff=!videoOff;localStream.getVideoTracks().forEach(t=>t.enabled=!videoOff);$('videoToggle').textContent=videoOff?'开启摄像头':'关闭摄像头'});
+ $('vrButton').addEventListener('click',enterVR);$('hangup').addEventListener('click',hangup);
+ window.exitVR=exitVR;
+})();
+</script>
+</body></html>
